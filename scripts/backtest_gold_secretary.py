@@ -40,6 +40,7 @@ def secretary_backtest(df, buy_window=30, sell_window=30, buy_fraction=.37,
     pending = None
     entry_i = None
     skipped_buy = skipped_sell = 0
+    terminal_open_holding = 0
     previous_loss = 0.
     half = spread_per_gram / 2
     for i, r in enumerate(df.itertuples(index=False)):
@@ -58,6 +59,7 @@ def secretary_backtest(df, buy_window=30, sell_window=30, buy_fraction=.37,
         if halted and action == "BUY":
             action, reason = None, None
         if i == len(df)-1:
+            terminal_open_holding = int(grams > 0)
             if grams == 0:
                 action, reason = None, None
             elif action != "SELL":
@@ -80,7 +82,7 @@ def secretary_backtest(df, buy_window=30, sell_window=30, buy_fraction=.37,
             cash += grams * bid
             grams, entry = 0., None
             phase, start, observations = "buy", i+1, []
-        if i >= start and not halted:
+        if i < len(df)-1 and i >= start and not halted:
             w = buy_window if phase == "buy" else sell_window
             f = buy_fraction if phase == "buy" else sell_fraction
             elapsed = i - start
@@ -106,7 +108,7 @@ def secretary_backtest(df, buy_window=30, sell_window=30, buy_fraction=.37,
         previous_loss = 1 - (cash + grams * close_bid) / initial
         if previous_loss >= .25:
             halted = True
-        if grams > 0:
+        if i < len(df)-1 and grams > 0:
             pnl = close_bid / entry - 1
             if halted or previous_loss >= .20:
                 pending = ("SELL", "account_risk")
@@ -136,6 +138,7 @@ def secretary_backtest(df, buy_window=30, sell_window=30, buy_fraction=.37,
                "skipped_buy":skipped_buy,"skipped_sell":skipped_sell,
                "holding_fraction":float((curve.grams>0).mean()),
                "terminal_liquidations":int((trades.reason=="evaluation_end").sum()),
+               "terminal_open_holding":terminal_open_holding,
                "proxy_spread_cost":float(trades.grams.sum()*half),
                "trade_count":len(trades),"buy_window":buy_window,
                "sell_window":sell_window,"buy_fraction":buy_fraction,
@@ -192,7 +195,7 @@ def paired_ablation(df, out, samples=100, seed=20261127, lengths=(60, 120, 252),
     keys = ["length", "buy_fraction", "force_buy", "force_sell"]
     metrics = ["total_return", "max_drawdown", "proxy_spread_cost", "trade_count",
                "holding_fraction", "cash_fraction", "skipped_buy", "skipped_sell",
-               "terminal_liquidations", "zero_trade"]
+               "terminal_liquidations", "terminal_open_holding", "zero_trade"]
     summary = table.groupby(keys)[metrics].mean().reset_index()
     grouped = table.groupby(keys)
     summary = summary.merge(grouped.agg(
