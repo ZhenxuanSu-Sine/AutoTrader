@@ -102,5 +102,44 @@ class SecretaryTests(unittest.TestCase):
         self.assertEqual(ma["terminal_liquidations"], 1)
 
 
+
+    def test_causal_prefix_all_expiry_modes_and_risk(self):
+        # Keep the evaluation horizon fixed: shortening it would change
+        # the precommitted terminal liquidation rule.
+        rng = np.random.default_rng(20261129)
+        a = self.bars(500 * np.exp(np.cumsum(rng.normal(0, .025, 100))))
+        a["close"] = a.open * np.exp(rng.normal(0, .015, len(a)))
+        for fb in (False, True):
+            for fs in (False, True):
+                for risk in ({}, {"stop_loss": .05, "take_profit": .10,
+                                  "max_holding_days": 15}):
+                    kw = dict(force_buy=fb, force_sell=fs, **risk)
+                    ca, ta, _ = secretary_backtest(a, **kw)
+                    for cut in (12, 28, 29, 30, 45, 59, 75, 98):
+                        with self.subTest(fb=fb, fs=fs, risk=risk, cut=cut):
+                            b = a.copy()
+                            b.loc[cut:, ["open", "close", "high", "low"]] *= 1.8
+                            cb, tb, _ = secretary_backtest(b, **kw)
+                            pd.testing.assert_frame_equal(
+                                ca.iloc[:cut], cb.iloc[:cut])
+                            cutoff = str(a.date.iloc[cut].date())
+                            pd.testing.assert_frame_equal(
+                                ta[ta.date < cutoff].reset_index(drop=True),
+                                tb[tb.date < cutoff].reset_index(drop=True))
+
+    def test_same_session_close_cannot_change_open_fill(self):
+        a = self.bars([500]*70)
+        b = a.copy()
+        b.loc[29, "close"] = 400
+        _, ta, _ = secretary_backtest(a, stop_loss=.05)
+        _, tb, _ = secretary_backtest(b, stop_loss=.05)
+        cutoff = str(a.date.iloc[29].date())
+        pd.testing.assert_frame_equal(
+            ta[ta.date <= cutoff].reset_index(drop=True),
+            tb[tb.date <= cutoff].reset_index(drop=True))
+        self.assertEqual(tb.iloc[1].reason, "stop_loss")
+        self.assertEqual(tb.iloc[1].date, str(a.date.iloc[30].date()))
+
+
 if __name__=="__main__":
     unittest.main()
