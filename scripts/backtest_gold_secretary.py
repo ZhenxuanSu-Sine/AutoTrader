@@ -121,7 +121,10 @@ def secretary_backtest(df, buy_window=30, sell_window=30, buy_fraction=.37,
         curve.append({"date":r.date,"equity":cash + grams*(cl-half),
                       "cash":cash,"grams":grams,"phase":phase,"halted":halted})
     curve = pd.DataFrame(curve)
-    trades = pd.DataFrame(trades,columns=["date","action","grams","price","reason"])
+    trades = pd.DataFrame(trades, columns=["date", "action", "grams", "price", "reason"]).astype(
+        {"date": "string", "action": "string", "grams": "float64",
+         "price": "float64", "reason": "string"}
+    )
     ret = curve.equity.pct_change()
     ret.iloc[0] = curve.equity.iloc[0] / initial - 1
     years = max((curve.date.iloc[-1]-curve.date.iloc[0]).days/365.25,1/365.25)
