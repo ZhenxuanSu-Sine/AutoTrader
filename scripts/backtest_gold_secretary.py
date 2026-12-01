@@ -41,6 +41,7 @@ def secretary_backtest(df, buy_window=30, sell_window=30, buy_fraction=.37,
     entry_i = None
     skipped_buy = skipped_sell = 0
     terminal_open_holding = 0
+    terminal_sell_count = 0
     previous_loss = 0.
     half = spread_per_gram / 2
     for i, r in enumerate(df.itertuples(index=False)):
@@ -77,6 +78,8 @@ def secretary_backtest(df, buy_window=30, sell_window=30, buy_fraction=.37,
                                "grams":qty,"price":ask,"reason":reason})
                 phase, start, observations = "sell", i+1, []
         elif action == "SELL" and grams > 0:
+            if i == len(df)-1:
+                terminal_sell_count += 1
             trades.append({"date":str(r.date.date()),"action":"SELL",
                            "grams":grams,"price":bid,"reason":reason})
             cash += grams * bid
@@ -120,6 +123,8 @@ def secretary_backtest(df, buy_window=30, sell_window=30, buy_fraction=.37,
             pending = None
         curve.append({"date":r.date,"equity":cash + grams*(cl-half),
                       "cash":cash,"grams":grams,"phase":phase,"halted":halted})
+    if grams != 0:
+        raise AssertionError("evaluation ended with open holdings")
     curve = pd.DataFrame(curve)
     trades = pd.DataFrame(trades, columns=["date", "action", "grams", "price", "reason"]).astype(
         {"date": "string", "action": "string", "grams": "float64",
@@ -142,6 +147,7 @@ def secretary_backtest(df, buy_window=30, sell_window=30, buy_fraction=.37,
                "holding_fraction":float((curve.grams>0).mean()),
                "terminal_liquidations":int((trades.reason=="evaluation_end").sum()),
                "terminal_open_holding":terminal_open_holding,
+               "terminal_sell_count":terminal_sell_count,
                "proxy_spread_cost":float(trades.grams.sum()*half),
                "trade_count":len(trades),"buy_window":buy_window,
                "sell_window":sell_window,"buy_fraction":buy_fraction,
@@ -198,7 +204,7 @@ def paired_ablation(df, out, samples=100, seed=20261127, lengths=(60, 120, 252),
     keys = ["length", "buy_fraction", "force_buy", "force_sell"]
     metrics = ["total_return", "max_drawdown", "proxy_spread_cost", "trade_count",
                "holding_fraction", "cash_fraction", "skipped_buy", "skipped_sell",
-               "terminal_liquidations", "terminal_open_holding", "zero_trade"]
+               "terminal_liquidations", "terminal_open_holding", "terminal_sell_count", "zero_trade"]
     summary = table.groupby(keys)[metrics].mean().reset_index()
     grouped = table.groupby(keys)
     summary = summary.merge(grouped.agg(
