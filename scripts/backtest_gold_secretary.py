@@ -57,8 +57,9 @@ def secretary_backtest(df, buy_window=30, sell_window=30, buy_fraction=.37,
         pending = None
         if grams > 0 and max_holding_days is not None and i - entry_i >= max_holding_days and reason not in ("account_risk", "stop_loss", "take_profit"):
             action, reason = "SELL", "max_holding_days"
-        if halted and action == "BUY":
+        if action == "BUY" and (halted or previous_loss >= .20 or loss >= .20):
             action, reason = None, None
+            phase, start, observations = "buy", i+1, []
         if i == len(df)-1:
             terminal_open_holding = int(grams > 0)
             if grams == 0:
@@ -85,7 +86,7 @@ def secretary_backtest(df, buy_window=30, sell_window=30, buy_fraction=.37,
             cash += grams * bid
             grams, entry = 0., None
             phase, start, observations = "buy", i+1, []
-        if i < len(df)-1 and i >= start and not halted:
+        if i < len(df)-1 and i >= start and not halted and not (phase == "buy" and previous_loss >= .20):
             w = buy_window if phase == "buy" else sell_window
             f = buy_fraction if phase == "buy" else sell_fraction
             elapsed = i - start
