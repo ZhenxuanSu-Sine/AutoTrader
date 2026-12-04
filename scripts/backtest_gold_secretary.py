@@ -57,6 +57,12 @@ def secretary_backtest(df, buy_window=30, sell_window=30, buy_fraction=.37,
         pending = None
         if grams > 0 and max_holding_days is not None and i - entry_i >= max_holding_days and reason not in ("account_risk", "stop_loss", "take_profit"):
             action, reason = "SELL", "max_holding_days"
+        # Opening mark is observable now; latch the permanent account stop.
+        if loss >= .25:
+            halted = True
+        # Opening account-risk signal is executed at the next open, not at
+        # the same price used to discover it. Existing scheduled exits stand.
+        opening_risk = grams > 0 and loss >= .20
         if action == "BUY" and (halted or previous_loss >= .20 or loss >= .20):
             action, reason = None, None
             phase, start, observations = "buy", i+1, []
@@ -68,7 +74,7 @@ def secretary_backtest(df, buy_window=30, sell_window=30, buy_fraction=.37,
                 action, reason = "SELL", "evaluation_end"
         if action == "BUY" and grams == 0:
             # Account warning: cap exposure at 25% of equity.
-            weight = min(max_weight, .25) if previous_loss >= .15 else max_weight
+            weight = min(max_weight, .25) if max(previous_loss, loss) >= .15 else max_weight
             qty = max(0., min(cash / ask, equity_open * weight / ask))
             if qty > 0:
                 cash -= qty * ask
@@ -114,7 +120,7 @@ def secretary_backtest(df, buy_window=30, sell_window=30, buy_fraction=.37,
             halted = True
         if i < len(df)-1 and grams > 0:
             pnl = close_bid / entry - 1
-            if halted or previous_loss >= .20:
+            if halted or opening_risk or previous_loss >= .20:
                 pending = ("SELL", "account_risk")
             elif stop_loss is not None and pnl <= -stop_loss:
                 pending = ("SELL", "stop_loss")
