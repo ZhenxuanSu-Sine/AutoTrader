@@ -141,5 +141,34 @@ class SecretaryTests(unittest.TestCase):
         self.assertEqual(tb.iloc[1].date, str(a.date.iloc[30].date()))
 
 
+    def test_opening_account_risk_latches_despite_close_recovery(self):
+        for fb, fs in ((True, True), (True, False)):
+            with self.subTest(force_buy=fb, force_sell=fs):
+                a = self.bars([500]*100)
+                # Buy at session 29; next opening gap breaches 25% account loss.
+                # Recovery by the close must not erase the permanent halt.
+                a.loc[30, "open"] = 300
+                a.loc[30, "low"] = 299
+                curve, trades, metrics = secretary_backtest(
+                    a, force_buy=fb, force_sell=fs)
+                self.assertEqual(list(trades.action), ["BUY", "SELL"])
+                self.assertEqual(trades.iloc[1].reason, "account_risk")
+                self.assertEqual(trades.iloc[1].date, str(a.date.iloc[31].date()))
+                self.assertAlmostEqual(trades.iloc[1].price, 498.1)
+                self.assertTrue(curve.halted.iloc[30:].all())
+                self.assertTrue(metrics["halted"])
+
+    def test_opening_twenty_percent_risk_survives_close_recovery(self):
+        a = self.bars([500]*45)
+        a.loc[30, "open"] = 360
+        a.loc[30, "low"] = 359
+        curve, trades, metrics = secretary_backtest(a, force_sell=False)
+        self.assertEqual(list(trades.action), ["BUY", "SELL"])
+        self.assertEqual(trades.iloc[1].reason, "account_risk")
+        self.assertEqual(trades.iloc[1].date, str(a.date.iloc[31].date()))
+        self.assertFalse(metrics["halted"])
+        self.assertEqual(curve.grams.iloc[-1], 0)
+
+
 if __name__=="__main__":
     unittest.main()
