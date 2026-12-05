@@ -300,9 +300,12 @@ def main():
     (out/"scan_report.json").write_text(
         json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
     print(json.dumps(report,ensure_ascii=False,indent=2))
-    paired_ablation(test, out, buy_window=args.buy_window, sell_window=args.sell_window,
+    summary = paired_ablation(test, out, buy_window=args.buy_window, sell_window=args.sell_window,
                     stop_loss=args.stop_loss, take_profit=args.take_profit,
                     max_holding_days=args.max_holding_days)
+    print("PAIRED_ABLATION_SUMMARY_CSV_BEGIN")
+    print(summary.to_csv(index=False), end="")
+    print("PAIRED_ABLATION_SUMMARY_CSV_END")
 
 
 if __name__=="__main__":
