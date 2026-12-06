@@ -24,8 +24,17 @@ def normalize_sge(raw: pd.DataFrame) -> pd.DataFrame:
     df["date"] = pd.to_datetime(df["date"], errors="coerce")
     for key in ("open","high","low","close"):
         df[key] = pd.to_numeric(df[key], errors="coerce")
-    df = df.dropna().sort_values("date").drop_duplicates("date").reset_index(drop=True)
-    df = df[(df[["open","high","low","close"]]>0).all(axis=1)].reset_index(drop=True)
+    # Fail closed: do not silently discard or repair suspect market bars.
+    prices = df[["open", "high", "low", "close"]]
+    invalid = df["date"].isna() | ~np.isfinite(prices).all(axis=1) | (prices <= 0).any(axis=1)
+    invalid |= (df.low > prices[["open", "close"]].min(axis=1)) | (df.high < prices[["open", "close"]].max(axis=1))
+    if invalid.any():
+        raise ValueError(f"invalid daily bars: {int(invalid.sum())}; sample={df.loc[invalid].head(20).to_dict('records')}")
+    df = df.drop_duplicates()
+    conflicts = df["date"].duplicated(keep=False)
+    if conflicts.any():
+        raise ValueError(f"conflicting daily bars: {df.loc[conflicts].head(20).to_dict('records')}")
+    df = df.sort_values("date").reset_index(drop=True)
     if len(df) < 150:
         raise ValueError(f"insufficient real daily bars: {len(df)} < 150")
     return df
