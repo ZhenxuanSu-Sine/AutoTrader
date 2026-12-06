@@ -141,6 +141,19 @@ class SecretaryTests(unittest.TestCase):
         self.assertEqual(tb.iloc[1].date, str(a.date.iloc[30].date()))
 
 
+    def test_buy_open_gap_does_not_change_precommitted_notional(self):
+        a = self.bars([500]*70)
+        b = a.copy()
+        b.loc[29, ["open", "high", "low", "close"]] = [800, 801, 799, 800]
+        _, ta, _ = secretary_backtest(a)
+        _, tb, _ = secretary_backtest(b)
+        for t in (ta, tb):
+            self.assertEqual(t.iloc[0].action, "BUY")
+            self.assertEqual(t.iloc[0].reason, "window_expiry")
+            self.assertAlmostEqual(t.iloc[0].grams * t.iloc[0].price, 16000.)
+        self.assertEqual(ta.iloc[0].date, tb.iloc[0].date)
+        self.assertNotEqual(ta.iloc[0].grams, tb.iloc[0].grams)
+
     def test_opening_account_risk_latches_despite_close_recovery(self):
         for fb, fs in ((True, True), (True, False)):
             with self.subTest(force_buy=fb, force_sell=fs):
