@@ -67,7 +67,7 @@ def backtest(df: pd.DataFrame, initial=20000.0, spread_per_gram=3.8,
     # The official Xingye 3.8 CNY/g roundtrip spread is represented symmetrically.
     # Proxy assumption, not a verified Alipay bank minute quote.
     half = spread_per_gram/2
-    for r in d.itertuples(index=False):
+    for i, r in enumerate(d.itertuples(index=False)):
         buy, sell = r.open + half, r.open - half
         if sell <= 0: raise ValueError("invalid spread for historical prices")
         equity_before = cash + grams*sell
@@ -91,6 +91,10 @@ def backtest(df: pd.DataFrame, initial=20000.0, spread_per_gram=3.8,
         if exit_reason:
             target = 0.0
             exit_reasons[exit_reason] += 1
+        # Reserve the final session open for liquidation, never a new entry.
+        if i == len(d) - 1:
+            target = 0.0
+            exit_reason = exit_reason or "terminal_liquidation"
         desired = equity_before*target
         current = grams*sell
         if desired > current+100 and not halted:
