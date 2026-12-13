@@ -39,11 +39,23 @@ def normalize_sge(raw: pd.DataFrame) -> pd.DataFrame:
         raise ValueError(f"insufficient real daily bars: {len(df)} < 150")
     return df
 
-def load_data(path: str | None) -> pd.DataFrame:
+def load_data(path: str | None, start_date=None, raw_out=None) -> pd.DataFrame:
     if path:
-        return normalize_sge(pd.read_csv(path))
-    import akshare as ak
-    return normalize_sge(ak.spot_hist_sge(symbol="Au99.99"))
+        raw = pd.read_csv(path)
+    else:
+        import akshare as ak
+        raw = ak.spot_hist_sge(symbol="Au99.99")
+    if raw_out is not None:
+        raw.to_csv(raw_out, index=False)
+    if start_date is not None:
+        date_col = next((c for c in ("date", "日期", "交易日期") if c in raw), None)
+        if date_col is None:
+            raise ValueError("missing date column")
+        dates = pd.to_datetime(raw[date_col], errors="raise")
+        if dates.isna().any():
+            raise ValueError("missing dates in raw snapshot")
+        raw = raw.loc[dates >= pd.Timestamp(start_date)].copy()
+    return normalize_sge(raw)
 
 def backtest(df: pd.DataFrame, initial=20000.0, spread_per_gram=3.8,
              max_weight=0.8, fast=20, slow=60, execution_lag=1,
@@ -139,11 +151,14 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument("--csv",default=None)
     p.add_argument("--out",default="artifacts/gold_backtest")
+    p.add_argument("--start-date", default=None, help="Explicit research cutoff; strict validation still applies")
     args=p.parse_args()
-    df=load_data(args.csv)
     out=Path(args.out);out.mkdir(parents=True,exist_ok=True)
+    df=load_data(args.csv, args.start_date, out/"raw_market_snapshot.csv")
     df.to_csv(out/"au9999_daily.csv",index=False)
     curve,trades,metrics=backtest(df)
+    metrics["requested_start_date"] = args.start_date
+    metrics["sample_selection_note"] = "Explicit cutoff may introduce sample selection bias" if args.start_date else "No requested cutoff"
     curve.to_csv(out/"equity_curve.csv",index=False)
     trades.to_csv(out/"trades.csv",index=False)
     (out/"metrics.json").write_text(json.dumps(metrics,ensure_ascii=False,indent=2),encoding="utf-8")
