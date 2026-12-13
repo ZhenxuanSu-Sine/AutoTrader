@@ -23,10 +23,11 @@ jobs:
         run: pip install 'akshare>=1.14' 'pandas>=2.1' 'numpy>=1.26'
       - name: Fetch and validate a single market snapshot
         run: |
-          python scripts/backtest_gold_daily.py
+          python scripts/backtest_gold_daily.py --start-date 2018-04-03
           cd artifacts/gold_backtest
-          sha256sum au9999_daily.csv > SHA256SUMS
+          sha256sum au9999_daily.csv raw_market_snapshot.csv > SHA256SUMS
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: gold-market-snapshot
           path: artifacts/gold_backtest/
