@@ -92,7 +92,9 @@ def secretary_backtest(df, buy_window=30, sell_window=30, buy_fraction=.37,
             cash += grams * bid
             grams, entry = 0., None
             phase, start, observations = "buy", i+1, []
-        if i < len(df)-1 and i >= start and not halted and not (phase == "buy" and previous_loss >= .20):
+        skipped_sell_before = skipped_sell
+        can_signal = i < len(df)-1 and (phase != "buy" or i < len(df)-2)
+        if can_signal and i >= start and not halted and not (phase == "buy" and previous_loss >= .20):
             w = buy_window if phase == "buy" else sell_window
             f = buy_fraction if phase == "buy" else sell_fraction
             elapsed = i - start
@@ -126,6 +128,8 @@ def secretary_backtest(df, buy_window=30, sell_window=30, buy_fraction=.37,
                 pending = ("SELL", "stop_loss")
             elif take_profit is not None and pnl >= take_profit:
                 pending = ("SELL", "take_profit")
+            if pending is not None and pending[1] in ("account_risk", "stop_loss", "take_profit"):
+                skipped_sell = skipped_sell_before
         elif halted:
             pending = None
         curve.append({"date":r.date,"equity":cash + grams*(cl-half),
