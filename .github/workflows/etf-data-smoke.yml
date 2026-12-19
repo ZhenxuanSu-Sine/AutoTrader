@@ -1,0 +1,35 @@
+name: ETF data smoke
+on:
+  push:
+    branches: [research/multi-asset-oos]
+    paths:
+      - scripts/download_etf_research.py
+      - .github/workflows/etf-data-smoke.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  download:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -e . akshare
+      - run: pip freeze > dependencies.txt
+      - run: python -m scripts.download_etf_research --start 20140101 --end 20261218
+      - if: always()
+        run: |
+          if test -f data/market/etf_research/manifest.json; then
+            cat data/market/etf_research/manifest.json
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: etf-raw-${{ github.sha }}
+          path: |
+            data/market/etf_research/
+            dependencies.txt
+          if-no-files-found: error
