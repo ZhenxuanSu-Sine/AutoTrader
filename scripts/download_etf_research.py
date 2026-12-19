@@ -30,14 +30,27 @@ def main():
                 "limitations": ["fixed survivor universe", "cash distributions not included",
                                 "raw prices only; not total returns", "missing bars not filled"]}
     blocked = False
+    manifest["source"] = "Eastmoney with Sina fallback; per-file source recorded"
     for index, symbol in enumerate(args.symbols):
         if index:
             time.sleep(args.interval)
         try:
-            if blocked:
-                raise RuntimeError("Eastmoney skipped after transport failure")
-            frame = ak.fund_etf_hist_em(symbol=symbol, period="daily",
-                                       start_date=args.start, end_date=args.end, adjust="")
+            source = "Eastmoney"
+            try:
+                if blocked:
+                    raise RuntimeError("Eastmoney circuit open")
+                frame = ak.fund_etf_hist_em(symbol=symbol, period="daily",
+                                           start_date=args.start, end_date=args.end, adjust="")
+                if frame.empty:
+                    raise ValueError("empty Eastmoney response")
+            except Exception as primary:
+                blocked = True
+                source = "Sina"
+                manifest["files"][symbol] = {"primary_error": str(primary)}
+                frame = ak.fund_etf_hist_sina(symbol="sh" + symbol)
+                frame = frame.rename(columns={"date": "timestamp"})
+                dates = pd.to_datetime(frame["timestamp"], errors="raise")
+                frame = frame.loc[(dates >= pd.Timestamp(args.start)) & (dates <= pd.Timestamp(args.end))].copy()
             frame = frame.rename(columns={"日期":"timestamp","开盘":"open","最高":"high",
                                          "最低":"low","收盘":"close","成交量":"volume"})
             frame["symbol"] = symbol
@@ -52,13 +65,13 @@ def main():
                 raise ValueError("missing or nonpositive prices")
             payload = frame.to_csv(index=False).encode("utf-8")
             (out / (symbol + ".csv")).write_bytes(payload)
-            manifest["files"][symbol] = {"rows":len(frame), "sha256":hashlib.sha256(payload).hexdigest(),
+            manifest["files"][symbol] = {"source":source, "volume_unit":"provider native; not harmonized", "rows":len(frame), "sha256":hashlib.sha256(payload).hexdigest(),
                                          "first":str(frame.timestamp.min()),"last":str(frame.timestamp.max())}
         except Exception as exc:
             message = str(exc)
             if any(token in message.lower() for token in ("429", "connection", "remote end", "rate limit", "timeout")):
                 blocked = True
-            manifest["files"][symbol] = {"error":message}
+            manifest["files"].setdefault(symbol, {}).update({"error":message})
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     if any("error" in entry for entry in manifest["files"].values()):
         raise SystemExit("Incomplete dataset; inspect manifest")
