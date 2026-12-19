@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -15,17 +16,26 @@ def main():
     parser.add_argument("--start", default="20140101")
     parser.add_argument("--end", required=True)
     parser.add_argument("--output", default="data/market/etf_research")
+    parser.add_argument("--symbols", nargs="+", choices=SYMBOLS, default=list(SYMBOLS))
+    parser.add_argument("--interval", type=float, default=8.0)
     args = parser.parse_args()
+    if args.interval < 0:
+        parser.error("interval must be nonnegative")
     out = Path(args.output)
     out.mkdir(parents=True, exist_ok=True)
     manifest = {"source": "akshare.fund_etf_hist_em / Eastmoney",
                 "version": ak.__version__, "retrieved_utc": datetime.now(timezone.utc).isoformat(),
                 "start": args.start, "end": args.end, "adjust": "",
-                "universe": list(SYMBOLS), "files": {},
+                "universe": list(args.symbols), "files": {},
                 "limitations": ["fixed survivor universe", "cash distributions not included",
                                 "raw prices only; not total returns", "missing bars not filled"]}
-    for symbol in SYMBOLS:
+    blocked = False
+    for index, symbol in enumerate(args.symbols):
+        if index:
+            time.sleep(args.interval)
         try:
+            if blocked:
+                raise RuntimeError("Eastmoney skipped after transport failure")
             frame = ak.fund_etf_hist_em(symbol=symbol, period="daily",
                                        start_date=args.start, end_date=args.end, adjust="")
             frame = frame.rename(columns={"日期":"timestamp","开盘":"open","最高":"high",
@@ -45,7 +55,10 @@ def main():
             manifest["files"][symbol] = {"rows":len(frame), "sha256":hashlib.sha256(payload).hexdigest(),
                                          "first":str(frame.timestamp.min()),"last":str(frame.timestamp.max())}
         except Exception as exc:
-            manifest["files"][symbol] = {"error":str(exc)}
+            message = str(exc)
+            if any(token in message.lower() for token in ("429", "connection", "remote end", "rate limit", "timeout")):
+                blocked = True
+            manifest["files"][symbol] = {"error":message}
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     if any("error" in entry for entry in manifest["files"].values()):
         raise SystemExit("Incomplete dataset; inspect manifest")
