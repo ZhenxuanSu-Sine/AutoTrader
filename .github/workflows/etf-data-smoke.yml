@@ -4,6 +4,7 @@ on:
     branches: [research/multi-asset-oos]
     paths:
       - scripts/download_etf_research.py
+      - scripts/verify_etf_research.py
       - .github/workflows/etf-data-smoke.yml
   workflow_dispatch:
 permissions:
@@ -20,6 +21,7 @@ jobs:
       - run: pip install -e . akshare
       - run: pip freeze > dependencies.txt
       - run: python -m scripts.download_etf_research --start 20140101 --end 20261218
+      - run: python -m scripts.verify_etf_research data/market/etf_research > verification.json
       - if: always()
         run: |
           if test -f data/market/etf_research/manifest.json; then
@@ -32,4 +34,5 @@ jobs:
           path: |
             data/market/etf_research/
             dependencies.txt
+            verification.json
           if-no-files-found: error
