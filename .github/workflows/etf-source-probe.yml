@@ -1,0 +1,47 @@
+name: ETF source probe
+on:
+  push:
+    branches: [research/multi-asset-oos]
+    paths: ['.github/workflows/etf-source-probe.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          mkdir -p probe
+          python - <<'PY'
+          import urllib.request, urllib.parse, json, hashlib, pathlib, datetime
+          root=pathlib.Path('probe')
+          report=[]
+          for code in ['510300','510500','518880','511010','513500']:
+            for adj in ['0','2']:
+              params=dict(secid='1.'+code,klt='101',fqt=adj,beg='20150101',end='20241231',fields1='f1,f2,f3,f4,f5,f6',fields2='f51,f52,f53,f54,f55,f56,f57')
+              url='https://push2his.eastmoney.com/api/qt/stock/kline/get?'+urllib.parse.urlencode(params)
+              item=dict(code=code,adjust=adj,url=url,utc=datetime.datetime.now(datetime.timezone.utc).isoformat())
+              try:
+                req=urllib.request.Request(url,headers={'User-Agent':'Mozilla/5.0'})
+                with urllib.request.urlopen(req,timeout=15) as response: raw=response.read()
+                path=root/(code+'_'+adj+'.json')
+                path.write_bytes(raw)
+                rows=json.loads(raw)['data']['klines']
+                assert rows
+                item.update(rows=len(rows),first=rows[0],last=rows[-1],sha256=hashlib.sha256(raw).hexdigest())
+              except Exception as exc:
+                item['error']=repr(exc)
+              report.append(item)
+          (root/'manifest.json').write_text(json.dumps(report,indent=2))
+          print(json.dumps(report,indent=2))
+          if any('error' in x for x in report): raise SystemExit(1)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: etf-source-probe
+          path: probe/
+          retention-days: 90
