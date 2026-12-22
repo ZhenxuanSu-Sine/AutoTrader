@@ -1,0 +1,52 @@
+name: ETF alternative source probe
+on:
+  push:
+    branches: [research/multi-asset-oos]
+    paths: ['.github/workflows/etf-sina-probe.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install akshare
+      - run: |
+          mkdir -p probe
+          python - <<'PY'
+          import akshare as ak
+          import pandas as pd
+          import pathlib, json, hashlib, datetime, importlib.metadata
+          root = pathlib.Path('probe')
+          report = []
+          for code in ['510300','510500','518880','511010','513500']:
+              item = dict(code=code, source='akshare.fund_etf_hist_sina', adjustment='unverified', utc=datetime.datetime.now(datetime.timezone.utc).isoformat(), version=importlib.metadata.version('akshare'))
+              try:
+                  df = ak.fund_etf_hist_sina(symbol='sh'+code)
+                  df['date'] = pd.to_datetime(df['date'])
+                  df = df.loc[df.date.between('2015-01-01','2024-12-31')].sort_values('date')
+                  assert len(df)>100 and not df.date.duplicated().any()
+                  p = root / (code+'.csv')
+                  df.to_csv(p,index=False)
+                  prices = df[['open','high','low','close']].apply(pd.to_numeric)
+                  assert prices.notna().all().all() and (prices>0).all().all()
+                  assert (prices.high>=prices[['open','close','low']].max(axis=1)).all()
+                  assert (prices.low<=prices[['open','close','high']].min(axis=1)).all()
+                  item.update(rows=len(df), first=str(df.date.min()), last=str(df.date.max()), sha256=hashlib.sha256(p.read_bytes()).hexdigest())
+              except Exception as e:
+                  item['error']=repr(e)
+              report.append(item)
+          (root/'manifest.json').write_text(json.dumps(report,indent=2))
+          print(json.dumps(report,indent=2))
+          if any('error' in x for x in report): raise SystemExit(1)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: etf-sina-probe
+          path: probe/
+          retention-days: 90
