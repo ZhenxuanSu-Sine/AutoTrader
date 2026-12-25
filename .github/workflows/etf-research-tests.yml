@@ -14,3 +14,4 @@ jobs:
         with:
           python-version: '3.11'
       - run: python research/etf_corporate_actions.py -v
+      - run: python research/etf_account.py -v
